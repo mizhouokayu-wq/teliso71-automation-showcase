@@ -1,0 +1,6 @@
+Lead ID,Full Name,Email,Phone,Signup Date,Plan Tier,Monthly Budget
+L-001,Alice Chen,ALICE@EXAMPLE.COM,13800138001,2026/11/20,pro,$299.00
+L-002,Bob Wang,bob.wang@company.io,13911112222,2026-11-21,starter,99.5
+L-003,Alice Duplicate,alice@example.com,13800138001,2026-11-22,pro,299.00
+L-004,Bad Row,not-an-email,13500001111,bad-date,enterprise,-10
+L-005,Missing Email,,N/A,2026-11-23,free,0

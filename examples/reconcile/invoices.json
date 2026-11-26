@@ -1,0 +1,32 @@
+{
+  "invoices": [
+    {
+      "invoice_id": "INV-2026-01",
+      "date": "2026-11-17",
+      "vendor": "AWS Cloud",
+      "total": "1240.00",
+      "currency": "USD"
+    },
+    {
+      "invoice_id": "INV-2026-02",
+      "date": "2026-11-19",
+      "vendor": "GitHub",
+      "total": "19.00",
+      "currency": "USD"
+    },
+    {
+      "invoice_id": "INV-2026-03",
+      "date": "2026-11-20",
+      "vendor": "Figma",
+      "total": "-45.00",
+      "currency": "USD"
+    },
+    {
+      "invoice_id": "INV-2026-04",
+      "date": "2026-11-23",
+      "vendor": "Cloudflare Enterprise",
+      "total": "200.00",
+      "currency": "USD"
+    }
+  ]
+}
