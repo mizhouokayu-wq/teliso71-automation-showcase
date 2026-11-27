@@ -12,10 +12,15 @@ import csv
 import datetime as dt
 import io
 import json
+import re
 from dataclasses import asdict, dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
+
+
+CURRENCY_CODE_RE = re.compile(r"^(?:USD|EUR|GBP|CNY|RMB)\s*|\s*(?:USD|EUR|GBP|CNY|RMB)$", re.IGNORECASE)
+ISO_TS_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})[T ]\d{2}:\d{2}")
 
 
 @dataclass
@@ -42,13 +47,34 @@ def _norm_merchant(name: str) -> str:
     return "".join(ch for ch in name.lower().strip() if ch.isalnum())
 
 
+def _pick_field(row: dict[str, Any], aliases: tuple[str, ...], default: str = "") -> str:
+    """Resolve a field using exact or case/punctuation-insensitive column aliases."""
+    for alias in aliases:
+        if alias in row and row[alias] not in (None, ""):
+            return str(row[alias]).strip()
+    lowered = {
+        re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", str(k).lower()): v
+        for k, v in row.items()
+        if k is not None
+    }
+    for alias in aliases:
+        norm_alias = re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", alias.lower())
+        if norm_alias in lowered and lowered[norm_alias] not in (None, ""):
+            return str(lowered[norm_alias]).strip()
+    return default
+
+
 def _to_decimal(val: Any) -> Decimal:
     raw = str(val).strip()
     negative = False
     if raw.startswith("(") and raw.endswith(")"):
         negative = True
         raw = raw[1:-1].strip()
-    cleaned = raw.replace(",", "").replace("$", "").replace("¥", "").replace("€", "").strip()
+    elif raw.endswith("-") and len(raw) > 1:
+        negative = True
+        raw = raw[:-1].strip()
+    cleaned = CURRENCY_CODE_RE.sub("", raw)
+    cleaned = cleaned.replace(",", "").replace("$", "").replace("¥", "").replace("€", "").replace("£", "").strip()
     if not cleaned:
         raise ValueError(f"Empty numeric amount: {val!r}")
     try:
@@ -59,8 +85,13 @@ def _to_decimal(val: Any) -> Decimal:
 
 
 def _parse_date(date_str: str) -> dt.date | None:
-    text = date_str.strip()[:10]
-    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y", "%d-%m-%Y"):
+    text = date_str.strip()
+    if not text:
+        return None
+    m = ISO_TS_PREFIX_RE.match(text)
+    if m:
+        text = m.group(1)
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y", "%d-%m-%Y", "%b %d, %Y", "%d-%b-%Y", "%Y%m%d"):
         try:
             return dt.datetime.strptime(text, fmt).date()
         except ValueError:
@@ -81,13 +112,15 @@ def load_bank_csv(path: Path) -> list[TxRecord]:
     text = _read_text_auto(path)
     reader = csv.DictReader(io.StringIO(text, newline=""))
     for row in reader:
+        if not any(str(v or "").strip() for v in row.values()):
+            continue
         records.append(
             TxRecord(
-                tx_id=str(row.get("id") or row.get("tx_id") or "").strip(),
-                date=str(row.get("date") or "").strip(),
-                merchant=str(row.get("merchant") or row.get("description") or "").strip(),
-                amount=_to_decimal(row.get("amount", "0")),
-                currency=str(row.get("currency", "USD")).strip().upper() or "USD",
+                tx_id=_pick_field(row, ("id", "tx_id", "transaction_id", "reference", "交易流水号")),
+                date=_pick_field(row, ("date", "posting_date", "transaction_date", "tx_date", "交易日期")),
+                merchant=_pick_field(row, ("merchant", "description", "payee", "vendor", "商户")),
+                amount=_to_decimal(_pick_field(row, ("amount", "debit", "total", "金额"), "0")),
+                currency=(_pick_field(row, ("currency", "ccy", "币种"), "USD") or "USD").upper(),
                 source="bank_csv",
             )
         )
@@ -101,11 +134,11 @@ def load_invoices_json(path: Path) -> list[TxRecord]:
     for item in items:
         records.append(
             TxRecord(
-                tx_id=str(item.get("invoice_id") or item.get("id") or "").strip(),
-                date=str(item.get("date") or "").strip(),
-                merchant=str(item.get("vendor") or item.get("merchant") or "").strip(),
-                amount=_to_decimal(item.get("total", item.get("amount", "0"))),
-                currency=str(item.get("currency", "USD")).strip().upper() or "USD",
+                tx_id=_pick_field(item, ("invoice_id", "id", "invoice_number", "invoice_no")),
+                date=_pick_field(item, ("date", "invoice_date", "issued_at")),
+                merchant=_pick_field(item, ("vendor", "merchant", "supplier", "payee")),
+                amount=_to_decimal(_pick_field(item, ("total", "amount", "grand_total"), "0")),
+                currency=(_pick_field(item, ("currency", "ccy"), "USD") or "USD").upper(),
                 source="invoice_json",
             )
         )
@@ -117,13 +150,15 @@ def load_invoices_csv(path: Path) -> list[TxRecord]:
     text = _read_text_auto(path)
     reader = csv.DictReader(io.StringIO(text, newline=""))
     for row in reader:
+        if not any(str(v or "").strip() for v in row.values()):
+            continue
         records.append(
             TxRecord(
-                tx_id=str(row.get("invoice_id") or row.get("id") or "").strip(),
-                date=str(row.get("date") or "").strip(),
-                merchant=str(row.get("vendor") or row.get("merchant") or "").strip(),
-                amount=_to_decimal(row.get("total") or row.get("amount") or "0"),
-                currency=str(row.get("currency", "USD")).strip().upper() or "USD",
+                tx_id=_pick_field(row, ("invoice_id", "id", "invoice_number", "invoice_no", "发票号")),
+                date=_pick_field(row, ("date", "invoice_date", "issued_at", "开票日期")),
+                merchant=_pick_field(row, ("vendor", "merchant", "supplier", "payee", "供应商")),
+                amount=_to_decimal(_pick_field(row, ("total", "amount", "grand_total", "金额"), "0")),
+                currency=(_pick_field(row, ("currency", "ccy", "币种"), "USD") or "USD").upper(),
                 source="invoice_csv",
             )
         )
@@ -213,12 +248,14 @@ def reconcile(
     matched_bank_total = sum((Decimal(m["bank_amount"]) for m in matched), Decimal("0.00"))
     unmatched_bank_total = sum((Decimal(u["amount"]) for u in unmatched_bank), Decimal("0.00"))
     unmatched_invoice_total = sum((Decimal(u["amount"]) for u in unmatched_invoices), Decimal("0.00"))
+    match_rate_pct = round(len(matched) / len(bank_records) * 100, 1) if bank_records else 0.0
 
     return {
         "summary": {
             "bank_total_count": len(bank_records),
             "invoice_total_count": len(invoice_records),
             "matched_count": len(matched),
+            "match_rate_pct": match_rate_pct,
             "unmatched_bank_count": len(unmatched_bank),
             "unmatched_invoice_count": len(unmatched_invoices),
             "duplicate_bank_count": len(duplicate_bank),
@@ -241,7 +278,7 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
         "## Summary",
         f"- Bank records processed: **{s['bank_total_count']}**",
         f"- Invoices processed: **{s['invoice_total_count']}**",
-        f"- Matched pairs: **{s['matched_count']}** (Total: `{s['matched_bank_total']}`)",
+        f"- Matched pairs: **{s['matched_count']}** ({s.get('match_rate_pct', 0.0)}% match rate, Total: `{s['matched_bank_total']}`)",
         f"- Unmatched bank transactions: **{s['unmatched_bank_count']}** (Total: `{s['unmatched_bank_total']}`)",
         f"- Unmatched invoices: **{s['unmatched_invoice_count']}** (Total: `{s['unmatched_invoice_total']}`)",
         f"- Duplicate bank charge flags: **{s['duplicate_bank_count']}**",

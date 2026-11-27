@@ -143,6 +143,47 @@ class TestTabularCleaner(unittest.TestCase):
             self.assertEqual(qa["summary"]["validation_error_count"], 4)
             self.assertIn("Errors by Column", report_md.read_text(encoding="utf-8"))
 
+    def test_semicolon_csv_json_roundtrip_url_length_rules_and_warnings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            semi_csv = tmp_path / "eu_export.csv"
+            semi_csv.write_text(
+                "Account Name;Website;Code\n"
+                "Acme Corp;https://acme.example.com;A123\n"
+                "B;ftp://bad.example.com;X\n",
+                encoding="utf-8",
+            )
+            headers, rows, meta = tc.load_tabular_file(semi_csv)
+            self.assertEqual(meta["delimiter"], ";")
+            self.assertEqual(headers, ["account_name", "website", "code"])
+
+            schema = {
+                "account_name": {"required": True, "min_length": 2},
+                "website": {"required": True, "type": "url"},
+                "code": {"max_length": 4},
+            }
+            res = tc.clean_tabular_records(
+                headers=headers,
+                rows=rows,
+                schema=schema,
+                dedupe_by=["nonexistent_col"],
+                mask_pii_cols=["missing_col"],
+                drop_invalid=True,
+            )
+            self.assertEqual(res["summary"]["clean_row_count"], 1)
+            self.assertEqual(res["summary"]["rejected_row_count"], 1)
+            self.assertEqual(len(res["summary"]["warnings"]), 2)
+            rules = {e["rule"] for e in res["validation_errors"]}
+            self.assertEqual(rules, {"min_length", "type:url"})
+
+            json_out = tmp_path / "clean.json"
+            tc.write_clean_output(headers, res["clean_rows"], json_out)
+            h2, r2, m2 = tc.load_tabular_file(json_out)
+            self.assertEqual(m2["format"], "json")
+            self.assertEqual(h2, headers)
+            self.assertEqual(r2[0]["website"], "https://acme.example.com")
+            self.assertIn("## Warnings", tc.render_qa_markdown(res, meta))
+
 
 if __name__ == "__main__":
     unittest.main()

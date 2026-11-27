@@ -132,6 +132,34 @@ class TestReconcileLedger(unittest.TestCase):
         with self.assertRaises(ValueError):
             rl._to_decimal("not-a-number")
 
+    def test_header_aliases_currency_prefixes_trailing_minus_and_extended_dates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            bank_csv = tmp_path / "bank_aliases.csv"
+            bank_csv.write_text(
+                "Transaction ID,Posting Date,Description,Debit,CCY\n"
+                'TX-1,2026-11-20T14:30:00Z,Cloudflare Pro,GBP 20.00,GBP\n'
+                'TX-2,"Nov 21, 2026",Refund Stripe,15.50-,USD\n'
+                ",,,,\n",
+                encoding="utf-8",
+            )
+            inv_csv = tmp_path / "inv_aliases.csv"
+            inv_csv.write_text(
+                "Invoice #,Invoice Date,Supplier,Grand Total,Currency\n"
+                "INV-A,20-Nov-2026,Cloudflare,£20.00,GBP\n"
+                "INV-B,20261121,Stripe,-15.50,USD\n",
+                encoding="utf-8",
+            )
+            report = rl.reconcile(
+                rl.load_bank_csv(bank_csv),
+                rl.load_invoices_auto(inv_csv),
+            )
+            self.assertEqual(report["summary"]["bank_total_count"], 2)
+            self.assertEqual(report["summary"]["matched_count"], 2)
+            self.assertEqual(report["summary"]["match_rate_pct"], 100.0)
+            self.assertEqual(report["matched"][1]["bank_amount"], "-15.50")
+            self.assertIn("100.0% match rate", rl.render_markdown_summary(report))
+
 
 if __name__ == "__main__":
     unittest.main()

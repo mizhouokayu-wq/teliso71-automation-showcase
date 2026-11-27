@@ -12,9 +12,9 @@ Zero-dependency, production-tested Python 3.10+ CLI automation kits built by **`
 
 ### 1. `teliso-reconcile` — Bank & Invoice Reconciliation CLI (`reconcile_ledger.py`)
 Reconciles bank/card CSV statements against invoice JSON or CSV exports using deterministic Decimal arithmetic.
-- **Tolerance & Date Window Matching**: Configurable `--tolerance` (e.g. `$0.50` FX/rounding variance) and `--days` posting window, selecting the closest amount + nearest date match.
+- **Tolerance & Date Window Matching**: Configurable `--tolerance` (e.g. `$0.50` FX/rounding variance) and `--days` posting window, selecting the closest amount + nearest date match and computing `match_rate_pct`.
 - **Duplicate Charge Detection**: Flags identical `(date, normalized_merchant, amount, currency)` bank charges before matching.
-- **Multi-Format & Encoding Safe**: Handles UTF-8 BOM, GB18030, `$`/`¥`/`€` symbols, parenthetical negatives `($45.00)`, and `YYYY-MM-DD` / `YYYY/MM/DD` / `MM/DD/YYYY` dates.
+- **Multi-Format & Encoding Safe**: Handles UTF-8 BOM, GB18030, `$`/`¥`/`€`/`£` & `USD`/`EUR`/`GBP`/`CNY` prefixes, parenthetical/trailing negatives (`($45.00)`, `15.50-`), header aliases (`Posting Date`, `Grand Total`, etc.), ISO timestamps, and `YYYY-MM-DD` / `YYYY/MM/DD` / `MM/DD/YYYY` / `Nov 20, 2026` dates.
 - **Deliverable Exports**: Generates structured JSON (`--out`), executive Markdown summary (`--md-out`), and exception audit CSV (`--exceptions-csv`).
 
 ```bash
@@ -29,12 +29,12 @@ PYTHONPATH=src python -m teliso71_ops.reconcile_ledger \
 ```
 
 ### 2. `teliso-clean` — Structured Tabular ETL & Schema QA CLI (`tabular_cleaner.py`)
-Cleans, normalizes, validates, deduplicates, and masks CSV / TSV / JSONL / HTML `<table>` datasets with zero third-party dependencies.
-- **Encoding Auto-Detection**: UTF-8-SIG, UTF-8, GB18030, Latin-1.
-- **HTML Table & JSONL Extraction**: Pure stdlib `HTMLParser` extracts `<table>` reports directly into normalized CSV/JSONL.
-- **Schema Validation & Quarantine**: Validates `required`, `type` (`email`, `int`, `decimal`, `date`, `bool`), `min`/`max`, `enum`, and `pattern`; optionally exports invalid rows to `--rejected-out` with per-row error reasons.
-- **Deduplication & PII Masking**: Key-based deduplication (`--dedupe-by`) and safe email/phone masking (`--mask-pii`).
-- **QA Reporting**: Outputs clean CSV/JSONL plus JSON (`--report-json`) and Markdown (`--report-md`) audit reports.
+Cleans, normalizes, validates, deduplicates, and masks CSV / TSV / JSON / JSONL / HTML `<table>` datasets with zero third-party dependencies.
+- **Encoding & Delimiter Auto-Detection**: UTF-8-SIG, UTF-8, GB18030, Latin-1, plus automatic `;` vs `,` CSV delimiter sniffing (or explicit `--delimiter`).
+- **HTML Table, JSON & JSONL Extraction**: Pure stdlib `HTMLParser` extracts `<table>` reports and supports JSON array (`.json`) and JSONL round-trips.
+- **Schema Validation & Quarantine**: Validates `required`, `type` (`email`, `int`, `decimal`, `date`, `bool`, `url`), `min`/`max`, `min_length`/`max_length`, `enum`, and `pattern`; optionally exports invalid rows to `--rejected-out` with per-row error reasons.
+- **Deduplication, PII Masking & Warnings**: Key-based deduplication (`--dedupe-by`), safe email/phone masking (`--mask-pii`), and explicit warnings if a specified column does not exist.
+- **QA Reporting**: Outputs clean CSV/JSON/JSONL plus JSON (`--report-json`) and Markdown (`--report-md`) audit reports.
 
 ```bash
 PYTHONPATH=src python -m teliso71_ops.tabular_cleaner \

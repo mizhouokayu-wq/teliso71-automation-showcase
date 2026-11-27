@@ -22,6 +22,7 @@ from typing import Any
 NULL_MARKERS = {"", "n/a", "na", "null", "none", "nan", "-"}
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 INT_RE = re.compile(r"^[+-]?\d+$")
+URL_RE = re.compile(r"^https?://[^\s/$.?#].[^\s]*$", re.IGNORECASE)
 
 
 class _HtmlTableExtractor(HTMLParser):
@@ -145,11 +146,41 @@ def _parse_decimal(value: str) -> Decimal | None:
         return None
 
 
+def _sniff_csv_delimiter(text: str, delimiter: str = "auto") -> str:
+    if delimiter != "auto":
+        return "\t" if delimiter == "\\t" else delimiter
+    first_line = next((ln for ln in text.splitlines() if ln.strip()), "")
+    if ";" in first_line and "," not in first_line:
+        return ";"
+    return ","
+
+
+def _objects_to_tabular(
+    parsed_objs: list[dict[str, Any]],
+    normalize_headers: bool,
+) -> tuple[list[str], list[dict[str, str]]]:
+    key_order: list[str] = []
+    seen_keys: set[str] = set()
+    for obj in parsed_objs:
+        for k in obj.keys():
+            if k not in seen_keys:
+                seen_keys.add(k)
+                key_order.append(k)
+    headers = _dedupe_headers(key_order) if normalize_headers else key_order
+    key_map = dict(zip(key_order, headers))
+    rows = [
+        {key_map[k]: "" if obj.get(k) is None else str(obj.get(k)) for k in key_order}
+        for obj in parsed_objs
+    ]
+    return headers, rows
+
+
 def load_tabular_file(
     path: Path,
     file_format: str = "auto",
     table_index: int = 0,
     normalize_headers: bool = True,
+    delimiter: str = "auto",
 ) -> tuple[list[str], list[dict[str, str]], dict[str, Any]]:
     text, encoding = read_text_with_encoding(path)
     fmt = file_format.lower()
@@ -159,6 +190,8 @@ def load_tabular_file(
             fmt = "tsv"
         elif ext in (".jsonl", ".ndjson"):
             fmt = "jsonl"
+        elif ext == ".json":
+            fmt = "json"
         elif ext in (".html", ".htm"):
             fmt = "html"
         else:
@@ -166,12 +199,13 @@ def load_tabular_file(
 
     rows: list[dict[str, str]] = []
     headers: list[str] = []
+    used_delimiter: str | None = None
 
     if fmt in ("csv", "tsv"):
-        delimiter = "\t" if fmt == "tsv" else ","
-        raw_rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+        used_delimiter = "\t" if fmt == "tsv" and delimiter == "auto" else _sniff_csv_delimiter(text, delimiter)
+        raw_rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=used_delimiter))
         if not raw_rows:
-            return [], [], {"format": fmt, "encoding": encoding}
+            return [], [], {"format": fmt, "encoding": encoding, "delimiter": used_delimiter}
         raw_headers = raw_rows[0]
         headers = _dedupe_headers(raw_headers) if normalize_headers else [h.strip() for h in raw_headers]
         for raw_row in raw_rows[1:]:
@@ -181,8 +215,6 @@ def load_tabular_file(
             rows.append({headers[i]: padded[i] for i in range(len(headers))})
     elif fmt == "jsonl":
         parsed_objs: list[dict[str, Any]] = []
-        key_order: list[str] = []
-        seen_keys: set[str] = set()
         for line_no, line in enumerate(text.splitlines(), start=1):
             stripped = line.strip()
             if not stripped:
@@ -191,14 +223,14 @@ def load_tabular_file(
             if not isinstance(obj, dict):
                 raise ValueError(f"JSONL line {line_no} must be a JSON object")
             parsed_objs.append(obj)
-            for k in obj.keys():
-                if k not in seen_keys:
-                    seen_keys.add(k)
-                    key_order.append(k)
-        headers = _dedupe_headers(key_order) if normalize_headers else key_order
-        key_map = dict(zip(key_order, headers))
-        for obj in parsed_objs:
-            rows.append({key_map[k]: "" if obj.get(k) is None else str(obj.get(k)) for k in key_order})
+        headers, rows = _objects_to_tabular(parsed_objs, normalize_headers=normalize_headers)
+    elif fmt == "json":
+        parsed = json.loads(text)
+        if isinstance(parsed, dict) and isinstance(parsed.get("rows"), list):
+            parsed = parsed["rows"]
+        if not isinstance(parsed, list) or any(not isinstance(item, dict) for item in parsed):
+            raise ValueError("JSON input must be an array of objects or {'rows': [...]}")
+        headers, rows = _objects_to_tabular(parsed, normalize_headers=normalize_headers)
     elif fmt == "html":
         extractor = _HtmlTableExtractor()
         extractor.feed(text)
@@ -215,7 +247,10 @@ def load_tabular_file(
     else:
         raise ValueError(f"Unsupported input format: {file_format}")
 
-    return headers, rows, {"format": fmt, "encoding": encoding}
+    meta: dict[str, Any] = {"format": fmt, "encoding": encoding}
+    if used_delimiter is not None:
+        meta["delimiter"] = used_delimiter
+    return headers, rows, meta
 
 
 def validate_row(
@@ -316,6 +351,38 @@ def validate_row(
                         "message": f"Invalid boolean '{val}'",
                     }
                 )
+        elif expected_type == "url":
+            if not URL_RE.match(val):
+                errors.append(
+                    {
+                        "row_number": row_number,
+                        "column": col,
+                        "value": val,
+                        "rule": "type:url",
+                        "message": f"Invalid URL '{val}'",
+                    }
+                )
+
+        if "min_length" in rules and len(cleaned[col]) < int(rules["min_length"]):
+            errors.append(
+                {
+                    "row_number": row_number,
+                    "column": col,
+                    "value": val,
+                    "rule": "min_length",
+                    "message": f"Length {len(cleaned[col])} < min_length {rules['min_length']}",
+                }
+            )
+        if "max_length" in rules and len(cleaned[col]) > int(rules["max_length"]):
+            errors.append(
+                {
+                    "row_number": row_number,
+                    "column": col,
+                    "value": val,
+                    "rule": "max_length",
+                    "message": f"Length {len(cleaned[col])} > max_length {rules['max_length']}",
+                }
+            )
 
         if numeric_val is not None:
             if "min" in rules and numeric_val < Decimal(str(rules["min"])):
@@ -374,8 +441,18 @@ def clean_tabular_records(
     normalize_nulls: bool = True,
 ) -> dict[str, Any]:
     schema = schema or {}
-    dedupe_by = [c for c in (dedupe_by or []) if c in headers]
-    mask_pii_cols = [c for c in (mask_pii_cols or []) if c in headers]
+    requested_dedupe = list(dedupe_by or [])
+    requested_mask = list(mask_pii_cols or [])
+    warnings: list[str] = []
+    missing_dedupe = [c for c in requested_dedupe if c not in headers]
+    if missing_dedupe:
+        warnings.append(f"Ignored unknown dedupe_by columns: {', '.join(missing_dedupe)}")
+    missing_mask = [c for c in requested_mask if c not in headers]
+    if missing_mask:
+        warnings.append(f"Ignored unknown mask_pii columns: {', '.join(missing_mask)}")
+
+    dedupe_by = [c for c in requested_dedupe if c in headers]
+    mask_pii_cols = [c for c in requested_mask if c in headers]
 
     sanitized_rows: list[dict[str, str]] = []
     rejected_rows: list[dict[str, Any]] = []
@@ -436,6 +513,7 @@ def clean_tabular_records(
             "validation_error_count": len(validation_errors),
             "error_by_column": error_by_column,
             "columns": headers,
+            "warnings": warnings,
         },
     }
 
@@ -445,11 +523,18 @@ def write_clean_output(headers: list[str], rows: list[dict[str, str]], out_path:
     fmt = out_format.lower()
     if fmt == "auto":
         ext = out_path.suffix.lower()
-        fmt = "jsonl" if ext in (".jsonl", ".ndjson") else "csv"
+        if ext in (".jsonl", ".ndjson"):
+            fmt = "jsonl"
+        elif ext == ".json":
+            fmt = "json"
+        else:
+            fmt = "csv"
 
     if fmt == "jsonl":
         lines = [json.dumps(r, ensure_ascii=False) for r in rows]
         out_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    elif fmt == "json":
+        out_path.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     elif fmt == "csv":
         with out_path.open("w", encoding="utf-8-sig", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=headers)
@@ -474,6 +559,11 @@ def render_qa_markdown(result: dict[str, Any], meta: dict[str, Any]) -> str:
         f"- Validation errors found: **{s['validation_error_count']}**",
         "",
     ]
+    if s.get("warnings"):
+        lines.extend(["## Warnings"])
+        for w in s["warnings"]:
+            lines.append(f"- {w}")
+        lines.append("")
     if s["error_by_column"]:
         lines.extend(["## Errors by Column", "| Column | Error Count |", "| --- | --- |"])
         for col, cnt in sorted(s["error_by_column"].items()):
@@ -489,16 +579,17 @@ def render_qa_markdown(result: dict[str, Any], meta: dict[str, Any]) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Clean, validate, deduplicate, and mask tabular datasets.")
-    parser.add_argument("--input", required=True, type=Path, help="Input CSV/TSV/JSONL/HTML file")
-    parser.add_argument("--format", default="auto", choices=["auto", "csv", "tsv", "jsonl", "html"])
+    parser.add_argument("--input", required=True, type=Path, help="Input CSV/TSV/JSON/JSONL/HTML file")
+    parser.add_argument("--format", default="auto", choices=["auto", "csv", "tsv", "json", "jsonl", "html"])
+    parser.add_argument("--delimiter", default="auto", help="CSV delimiter override (default auto-sniffs ',' or ';')")
     parser.add_argument("--table-index", type=int, default=0, help="HTML table index (default 0)")
     parser.add_argument("--schema", type=Path, help="Optional JSON schema validation file")
     parser.add_argument("--dedupe-by", default="", help="Comma-separated normalized columns to deduplicate on")
     parser.add_argument("--mask-pii", default="", help="Comma-separated normalized columns to mask")
     parser.add_argument("--drop-invalid", action="store_true", help="Drop rows failing schema validation")
     parser.add_argument("--keep-raw-headers", action="store_true", help="Do not normalize headers to snake_case")
-    parser.add_argument("--out", required=True, type=Path, help="Cleaned CSV or JSONL output path")
-    parser.add_argument("--out-format", default="auto", choices=["auto", "csv", "jsonl"])
+    parser.add_argument("--out", required=True, type=Path, help="Cleaned CSV, JSON, or JSONL output path")
+    parser.add_argument("--out-format", default="auto", choices=["auto", "csv", "json", "jsonl"])
     parser.add_argument("--rejected-out", type=Path, help="Optional CSV path for rejected invalid rows")
     parser.add_argument("--report-json", type=Path, help="Optional JSON QA report path")
     parser.add_argument("--report-md", type=Path, help="Optional Markdown QA report path")
@@ -509,6 +600,7 @@ def main() -> int:
         file_format=args.format,
         table_index=args.table_index,
         normalize_headers=not args.keep_raw_headers,
+        delimiter=args.delimiter,
     )
     schema = json.loads(args.schema.read_text(encoding="utf-8")) if args.schema else {}
     dedupe_cols = [c.strip() for c in args.dedupe_by.split(",") if c.strip()]
