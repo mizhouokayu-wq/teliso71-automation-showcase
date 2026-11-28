@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "teliso71-automation-showcase"
-version = "0.2.0"
-description = "Zero-dependency Python CLI automation & data-reconciliation showcase kits (Bank/Invoice Reconciliation + Structured Tabular ETL/QA Cleaner) by teliso_71."
+version = "0.3.0"
+description = "Zero-dependency Python CLI automation, LLM eval scoring, cohort analytics & data-reconciliation showcase kits by teliso_71."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -17,6 +17,8 @@ dependencies = []
 [project.scripts]
 teliso-reconcile = "teliso71_ops.reconcile_ledger:main"
 teliso-clean = "teliso71_ops.tabular_cleaner:main"
+teliso-eval = "teliso71_ops.eval_scorer:main"
+teliso-cohort = "teliso71_ops.cohort_retention:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

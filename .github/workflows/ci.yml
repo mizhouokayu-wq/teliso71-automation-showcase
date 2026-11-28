@@ -47,3 +47,15 @@ jobs:
             --format html \
             --out /tmp/clean_orders.jsonl \
             --report-json /tmp/orders_report.json
+          PYTHONPATH=src python -m teliso71_ops.eval_scorer \
+            --golden examples/eval_score/golden.jsonl \
+            --predictions examples/eval_score/predictions.jsonl \
+            --min-accuracy 0.80 \
+            --out /tmp/eval_report.json \
+            --md-out /tmp/eval_report.md \
+            --errors-csv /tmp/eval_errors.csv
+          PYTHONPATH=src python -m teliso71_ops.cohort_retention \
+            --orders examples/cohort_retention/shopify_orders.csv \
+            --out /tmp/cohort_report.json \
+            --md-out /tmp/cohort_report.md \
+            --cohort-csv /tmp/cohort_matrix.csv

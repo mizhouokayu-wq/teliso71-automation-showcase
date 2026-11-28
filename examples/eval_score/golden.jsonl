@@ -1,0 +1,6 @@
+{"id": "T-001", "expected": "urgent_bug", "input": "Production checkout throws 500 on Safari"}
+{"id": "T-002", "expected": "feature_request", "input": "Add CSV export button to billing page"}
+{"id": "T-003", "expected": "billing", "input": "Double charged on November invoice"}
+{"id": "T-004", "expected": "urgent_bug", "input": "SSO login loop locks out all admins"}
+{"id": "T-005", "expected": "spam", "input": "Buy cheap followers today!!!"}
+{"id": "T-006", "expected": "feature_request", "input": "Support dark mode in email digest"}

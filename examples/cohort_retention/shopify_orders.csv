@@ -1,0 +1,10 @@
+Name,Customer Email,Created at,Financial Status,Total,Lineitem name
+#1001,alice@skincare.co,2026-09-05T10:15:00Z,paid,$84.00,Hydrating Serum
+#1001,alice@skincare.co,2026-09-05T10:15:00Z,paid,$84.00,Gift Box
+#1002,bob@skincare.co,2026-09-12T14:20:00Z,paid,$42.00,Gentle Cleanser
+#1003,carol@skincare.co,2026-09-20T09:00:00Z,refunded,$65.00,Night Cream
+#1004,alice@skincare.co,2026-10-10T11:30:00Z,paid,$92.00,Hydrating Serum Refill
+#1005,dave@skincare.co,2026-10-18T16:45:00Z,paid,$55.00,Vitamin C Drops
+#1006,alice@skincare.co,2026-11-04T08:10:00Z,paid,$68.00,Barrier Balm
+#1007,dave@skincare.co,2026-11-21T19:05:00Z,paid,$75.00,Night Cream
+#1008,eve@skincare.co,2026-11-25T12:00:00Z,paid,$49.00,Gentle Cleanser

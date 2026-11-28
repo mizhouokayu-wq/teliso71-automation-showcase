@@ -1,0 +1,6 @@
+{"id": "T-001", "predicted": "urgent_bug", "confidence": 0.94, "latency_ms": 310, "cost_usd": 0.0004, "reason": "500 error in checkout"}
+{"id": "T-002", "predicted": "feature_request", "confidence": 0.89, "latency_ms": 285, "cost_usd": 0.0003, "reason": "UI export request"}
+{"id": "T-003", "predicted": "billing", "confidence": 0.96, "latency_ms": 260, "cost_usd": 0.0003, "reason": "Duplicate invoice charge"}
+{"id": "T-004", "predicted": "billing", "confidence": 0.61, "latency_ms": 420, "cost_usd": 0.0005, "reason": "Misclassified admin lockout"}
+{"id": "T-005", "predicted": "spam", "confidence": 0.99, "latency_ms": 190, "cost_usd": 0.0002, "reason": "Promotional spam"}
+{"id": "T-006", "predicted": "feature_request", "confidence": 0.87, "latency_ms": 295, "cost_usd": 0.0003, "reason": "Theme preference"}
